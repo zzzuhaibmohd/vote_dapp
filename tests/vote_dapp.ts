@@ -13,6 +13,7 @@ const SEEDS = {
   TREASURY_TOKEN_ACCOUNT: "treasury_token_account",
   SOL_VAULT: "sol_vault",
   MINT_AUTHORITY: "mint_authority",
+  VOTER: "voter",
 } as const;
 
 const findPda = (progamId: anchor.web3.PublicKey, seeds: (Buffer | Uint8Array)[]): anchor.web3.PublicKey => {
@@ -41,19 +42,22 @@ describe("vote_dapp", () => {
   const adminWallet = (provider.wallet as NodeWallet).payer;
 
   let proposalCreatorWallet = new anchor.web3.Keypair();
+  let voterWallet = new anchor.web3.Keypair();
   let treauryConfigPda: anchor.web3.PublicKey;
   let xMintPda: anchor.web3.PublicKey;
   let solVaultPda: anchor.web3.PublicKey;
   let mintAuthorityPda: anchor.web3.PublicKey;
   let treasuryTokenAccount: anchor.web3.PublicKey;
   let proposalCreatorTokenAccount: anchor.web3.PublicKey;
-
+  let voterAccount: anchor.web3.PublicKey;
+  let voterPda: anchor.web3.PublicKey;
 
   beforeEach(async () => {
     treauryConfigPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.TREASURY_CONFIG)]);
     xMintPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.X_MINT)]);
     solVaultPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.SOL_VAULT)]);
     mintAuthorityPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.MINT_AUTHORITY)]);
+    voterPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.VOTER), voterWallet.publicKey.toBuffer()]);
   });
 
   const createTokenAccounts = async () => {
@@ -67,8 +71,9 @@ describe("vote_dapp", () => {
 
     console.log("Treasury Token Account:", treasuryTokenAccount);
     
-    // Fund proposalCreatorWallet with SOL so it can pay for transaction fees
+    // Fund addresses with SOL so they can pay for transaction fees
     await fundAddress(provider.connection, proposalCreatorWallet.publicKey);
+    await fundAddress(provider.connection, voterWallet.publicKey);
     
     proposalCreatorTokenAccount = (await getOrCreateAssociatedTokenAccount(
       provider.connection,
@@ -119,5 +124,16 @@ describe("vote_dapp", () => {
 
   });
 
+  describe("3. Voting", () => {
+    it("3.1 registers voter!", async () => {
+      const tx = await program.methods.registerVoter().accounts({
+        authority: voterWallet.publicKey,
+      }).signers([voterWallet]).rpc();
+      
+      const voterAccountData = await program.account.voter.fetch(voterPda);
+      console.log("Voter Account:", voterAccountData);
+      expect(voterAccountData.voterId.equals(voterWallet.publicKey)).to.be.true;
+    });
+  });
 
 });

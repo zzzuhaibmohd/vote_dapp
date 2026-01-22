@@ -64,4 +64,11 @@ pub mod vote_dapp {
 
         Ok(())
     }
+
+    pub fn register_voter(ctx: Context<RegisterVoter>) -> Result<()> {
+        let voter_account = &mut ctx.accounts.voter_account;
+        voter_account.voter_id = ctx.accounts.authority.key();
+        voter_account.proposal_voted = 0;
+        Ok(())
+    }
 }
