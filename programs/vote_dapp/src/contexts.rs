@@ -42,3 +42,41 @@ pub struct InitializeTreasuryConfig<'info> {
 
     pub system_program: Program<'info, System>, // Required for account creation operations
 }
+
+#[derive(Accounts)]
+pub struct BuyTokens<'info> {
+    #[account( // reusing the treasury_config_account to get the stored bump value instead of computing it again
+        seeds = [b"treasury_config"], 
+        bump,
+        constraint=treasury_config_account.x_mint == x_mint.key(),
+    )]
+    pub treasury_config_account: Account<'info, TreasuryConfig>, // it holds the values of sol_price and tokens_per_purchase which are being used later
+
+    /// CHECK: This account is created to receive SOL from the user
+    #[account(mut, seeds = [b"sol_vault"], bump = treasury_config_account.bump)]
+    pub sol_vault: AccountInfo<'info>,
+
+    // #[account(mut)] // we are going to transfer the x_mint tokens to this account
+    // pub treasury_token_account: Account<'info, TokenAccount>,
+    // Not used in buy_tokens - tokens are minted directly to buyer_token_account
+    #[account(seeds = [b"x_mint"], bump)]
+    pub x_mint: Account<'info, Mint>,
+
+    #[account(
+        mut,
+        constraint=buyer_token_account.owner == buyer.key(), // only the buyer can control the token account i.e., transfer tokens
+        constraint=buyer_token_account.mint == x_mint.key(), // the account will hold the x_mint tokens only
+    )]
+    pub buyer_token_account: Account<'info, TokenAccount>, // the buyer account to recieve the x_mint tokens
+
+    /// CHECK: This account is created to control the mint authority of the x_mint token
+    #[account(seeds = [b"mint_authority"], bump)]
+    pub mint_authority: AccountInfo<'info>, // need it to mint the x_mint tokens to the buyer_token_account
+
+    #[account(mut)]
+    pub buyer: Signer<'info>, // the one who is buying the x_mint tokens
+
+    pub token_program: Program<'info, Token>, // Required for x_mint account operations - has checks and constraints for the account
+
+    pub system_program: Program<'info, System>, // Required for transfer operations
+}
