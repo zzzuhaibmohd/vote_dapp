@@ -10,4 +10,8 @@ pub enum VoteError {
     ProposalCounterOverflow,
     #[msg("Minimum proposal token amount not met")]
     MinimumProposalTokenAmountNotMet,
+    #[msg("Proposal ended")]
+    ProposalEnded,
+    #[msg("Proposal vote overflow")]
+    ProposalVoteOverflow,
 }

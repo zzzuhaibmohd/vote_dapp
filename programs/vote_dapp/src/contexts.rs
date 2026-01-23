@@ -141,3 +141,30 @@ pub struct RegisterProposal<'info> {
 
     pub system_program: Program<'info, System>,
 }
+
+#[derive(Accounts)]
+#[instruction(proposal_id: u8)]
+pub struct Vote<'info> {
+    #[account(mut, seeds = [b"voter", authority.key().as_ref()], bump,
+        constraint=voter_account.proposal_voted == 0,
+    )]
+    pub voter_account: Account<'info, Voter>,
+
+    pub x_mint: Account<'info, Mint>,
+
+    #[account(mut)]
+    pub authority: Signer<'info>, // the one who pays for the account creation
+
+    #[account(
+    mut, constraint=voter_token_account.owner == authority.key(),
+    constraint=voter_token_account.mint == x_mint.key())]
+    pub voter_token_account: Account<'info, TokenAccount>,
+
+    #[account(mut, constraint=treasury_token_account.mint == x_mint.key())]
+    pub treasury_token_account: Account<'info, TokenAccount>,
+
+    #[account(mut, seeds = [b"proposal", proposal_id.to_le_bytes().as_ref()], bump)]
+    pub proposal_account: Account<'info, Proposal>,
+
+    pub token_program: Program<'info, Token>,
+}

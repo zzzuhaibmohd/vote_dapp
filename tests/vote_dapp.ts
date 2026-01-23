@@ -66,6 +66,7 @@ describe("vote_dapp", () => {
   let voterPda: anchor.web3.PublicKey;
   let proposalPda: anchor.web3.PublicKey;
   let proposalCounterPda: anchor.web3.PublicKey;
+  let voterTokenAccount: anchor.web3.PublicKey;
 
   beforeEach(async () => {
     treauryConfigPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.TREASURY_CONFIG)]);
@@ -96,6 +97,13 @@ describe("vote_dapp", () => {
       xMintPda,
       proposalCreatorWallet.publicKey,
     )).address;
+
+    voterTokenAccount = (await getOrCreateAssociatedTokenAccount(
+      provider.connection,
+      voterWallet,
+      xMintPda,
+      voterWallet.publicKey,
+    )).address;
   }
 
   describe("1. Initialize treasury", () => {
@@ -119,7 +127,7 @@ describe("vote_dapp", () => {
   });
 
   describe("2. Buy tokens", () => {
-    it("2.1 buys tokens!", async () => {
+    it("2.1 buys tokens for proposal creator!", async () => {
       const tokenBalanceBefore = (await getAccount(connection, proposalCreatorTokenAccount)).amount;
       await program.methods.buyTokens().accounts({
         buyer: proposalCreatorWallet.publicKey,
@@ -132,6 +140,15 @@ describe("vote_dapp", () => {
       expect(new anchor.BN(tokenBalanceAfter).gt(new anchor.BN(tokenBalanceBefore))).to.be.true;
     });
 
+    it("2.2 buys tokens for voter!", async () => {
+      const tokenBalanceBefore = (await getAccount(connection, voterTokenAccount)).amount;
+      await program.methods.buyTokens().accounts({
+        buyer: voterWallet.publicKey,
+        buyerTokenAccount: voterTokenAccount,
+      }).signers([voterWallet]).rpc();
+      const tokenBalanceAfter = (await getAccount(connection, voterTokenAccount)).amount;
+      expect(new anchor.BN(tokenBalanceAfter).gt(new anchor.BN(tokenBalanceBefore))).to.be.true;
+    });
 
   });
 
@@ -193,5 +210,20 @@ describe("vote_dapp", () => {
         expect(anchorError.error.errorCode.code).to.equal("MinimumProposalTokenAmountNotMet");
       }
     });
+  });
+
+  describe("5. Casting a Vote", () => {
+    it("5.1 casts a vote!", async () => {
+      const tokenAmount = new anchor.BN(1_000_000);
+
+      const tx = await program.methods.proposalToVote(PROPOSAL_ID, tokenAmount).accounts({
+        authority: voterWallet.publicKey,
+        voterTokenAccount: voterTokenAccount,
+        treasuryTokenAccount: treasuryTokenAccount,
+        xMint: xMintPda,
+      }).signers([voterWallet]).rpc();
+
+    });
+
   });
 });
