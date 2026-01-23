@@ -1,17 +1,20 @@
 use anchor_lang::prelude::*;
 use anchor_lang::system_program;
-use anchor_spl::token::{mint_to, MintTo, Token};
+use anchor_spl::token::{mint_to, transfer, MintTo, Token, Transfer};
 
 mod contexts;
+mod errors;
 mod state;
 
 use contexts::*;
+use errors::*;
 declare_id!("3tSg7dX3NRgNsCyFL4fGw6RWzjhWUUeSCvveBVaZ8PB5");
 
 #[program]
 pub mod vote_dapp {
     use super::*;
 
+    const MIN_PROPOSAL_TOKEN_AMOUNT: u64 = 1_000_000;
     pub fn initialize(
         ctx: Context<InitializeTreasuryConfig>,
         sol_price: u64,
@@ -23,6 +26,15 @@ pub mod vote_dapp {
         treasury_config_account.x_mint = ctx.accounts.x_mint.key();
         treasury_config_account.sol_price = sol_price;
         treasury_config_account.tokens_per_purchase = tokens_per_purchase;
+
+        let proposal_counter_account = &mut ctx.accounts.proposal_counter_account;
+        require!(
+            proposal_counter_account.proposal_count == 0,
+            VoteError::ProposalCounterAlreadyInitialized
+        );
+        proposal_counter_account.authority = ctx.accounts.authority.key();
+        proposal_counter_account.proposal_count = 1;
+
         Ok(())
     }
 
@@ -69,6 +81,47 @@ pub mod vote_dapp {
         let voter_account = &mut ctx.accounts.voter_account;
         voter_account.voter_id = ctx.accounts.authority.key();
         voter_account.proposal_voted = 0;
+        Ok(())
+    }
+
+    pub fn register_proposal(
+        ctx: Context<RegisterProposal>,
+        proposal_info: String,
+        deadline: i64,
+        token_amount: u64,
+    ) -> Result<()> {
+        let clock = Clock::get()?;
+
+        require!(clock.unix_timestamp < deadline, VoteError::InvalidDeadline);
+
+        require!(
+            token_amount >= MIN_PROPOSAL_TOKEN_AMOUNT,
+            VoteError::MinimumProposalTokenAmountNotMet
+        );
+
+        let cpi_accounts = Transfer {
+            from: ctx.accounts.proposal_token_account.to_account_info(),
+            to: ctx.accounts.treasury_token_account.to_account_info(),
+            authority: ctx.accounts.authority.to_account_info(),
+        };
+
+        let transfer_ctx =
+            CpiContext::new(ctx.accounts.token_program.to_account_info(), cpi_accounts);
+        transfer(transfer_ctx, token_amount)?; // Make the CPI via the Token Program
+
+        let proposal_account = &mut ctx.accounts.proposal_account;
+        proposal_account.authority = ctx.accounts.authority.key();
+        proposal_account.proposal_info = proposal_info;
+        proposal_account.deadline = deadline;
+
+        let proposal_counter_account = &mut ctx.accounts.proposal_counter_account;
+        proposal_account.proposal_id = proposal_counter_account.proposal_count;
+
+        proposal_counter_account.proposal_count = proposal_counter_account
+            .proposal_count
+            .checked_add(1)
+            .ok_or(VoteError::ProposalCounterOverflow)?;
+
         Ok(())
     }
 }

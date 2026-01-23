@@ -28,6 +28,15 @@ pub struct InitializeTreasuryConfig<'info> {
     // only the authority can control the token account i.e., transfer tokens
     pub treasury_token_account: Account<'info, TokenAccount>,
 
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + ProposalCounter::INIT_SPACE,
+        seeds = [b"proposal_counter"],
+        bump
+    )] // init during treasury initialization and owner is the treasury authority
+    pub proposal_counter_account: Account<'info, ProposalCounter>,
+
     /// CHECK: This account is created to receive SOL from the user
     #[account(mut, seeds = [b"sol_vault"], bump)]
     pub sol_vault: AccountInfo<'info>,
@@ -59,7 +68,7 @@ pub struct BuyTokens<'info> {
     // #[account(mut)] // we are going to transfer the x_mint tokens to this account
     // pub treasury_token_account: Account<'info, TokenAccount>,
     // Not used in buy_tokens - tokens are minted directly to buyer_token_account
-    #[account(seeds = [b"x_mint"], bump)]
+    #[account(mut, seeds = [b"x_mint"], bump)]
     pub x_mint: Account<'info, Mint>,
 
     #[account(
@@ -96,4 +105,39 @@ pub struct RegisterVoter<'info> {
     pub voter_account: Account<'info, Voter>,
 
     pub system_program: Program<'info, System>, // Required for account creation operations
+}
+
+#[derive(Accounts)]
+
+pub struct RegisterProposal<'info> {
+    #[account(mut)]
+    pub authority: Signer<'info>, // the one who pays for the account creation
+
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + Proposal::INIT_SPACE,
+        seeds = [b"proposal", proposal_counter_account.proposal_count.to_le_bytes().as_ref()],
+        bump
+    )]
+    pub proposal_account: Account<'info, Proposal>,
+
+    #[account(
+        mut,
+        // seeds = [b"proposal_counter"],
+        // bump //@note -> codeeater has commented this, lets later understand it
+    )]
+    pub proposal_counter_account: Account<'info, ProposalCounter>,
+
+    pub x_mint: Account<'info, Mint>,
+
+    #[account(mut, constraint=proposal_token_account.owner == authority.key(), constraint=proposal_token_account.mint == x_mint.key())]
+    pub proposal_token_account: Account<'info, TokenAccount>,
+
+    #[account(mut, constraint=treasury_token_account.mint == x_mint.key())]
+    pub treasury_token_account: Account<'info, TokenAccount>,
+
+    pub token_program: Program<'info, Token>,
+
+    pub system_program: Program<'info, System>,
 }

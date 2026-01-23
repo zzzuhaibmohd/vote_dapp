@@ -14,6 +14,8 @@ const SEEDS = {
   SOL_VAULT: "sol_vault",
   MINT_AUTHORITY: "mint_authority",
   VOTER: "voter",
+  PROPOSAL: "proposal",
+  PROPOSAL_COUNTER: "proposal_counter",
 } as const;
 
 const findPda = (progamId: anchor.web3.PublicKey, seeds: (Buffer | Uint8Array)[]): anchor.web3.PublicKey => {
@@ -29,6 +31,17 @@ const fundAddress = async (
   const airdropSignature = await connection.requestAirdrop(address, amount);
   await connection.confirmTransaction(airdropSignature);
 }
+
+const getBlockTime = async (connection: anchor.web3.Connection): Promise<number> => {
+  const slot = await connection.getSlot();
+  const blockTime = await connection.getBlockTime(slot);
+  if (blockTime === null) {
+    throw new Error("Failed to get block time");
+  }
+  return blockTime;
+}
+
+const PROPOSAL_ID = 1;
 
 // @note -> target/idl/vote_dapp.json & types/vote_dapp.ts acts as the main file when connecting to the program via UI or tests
 describe("vote_dapp", () => {
@@ -51,6 +64,8 @@ describe("vote_dapp", () => {
   let proposalCreatorTokenAccount: anchor.web3.PublicKey;
   let voterAccount: anchor.web3.PublicKey;
   let voterPda: anchor.web3.PublicKey;
+  let proposalPda: anchor.web3.PublicKey;
+  let proposalCounterPda: anchor.web3.PublicKey;
 
   beforeEach(async () => {
     treauryConfigPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.TREASURY_CONFIG)]);
@@ -58,6 +73,8 @@ describe("vote_dapp", () => {
     solVaultPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.SOL_VAULT)]);
     mintAuthorityPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.MINT_AUTHORITY)]);
     voterPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.VOTER), voterWallet.publicKey.toBuffer()]);
+    proposalPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.PROPOSAL), Buffer.from([PROPOSAL_ID])]); // @note -> 1 is the proposal id
+    proposalCounterPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.PROPOSAL_COUNTER)]);
   });
 
   const createTokenAccounts = async () => {
@@ -69,20 +86,16 @@ describe("vote_dapp", () => {
       adminWallet.publicKey,
     )).address;
 
-    console.log("Treasury Token Account:", treasuryTokenAccount);
-    
     // Fund addresses with SOL so they can pay for transaction fees
     await fundAddress(provider.connection, proposalCreatorWallet.publicKey);
     await fundAddress(provider.connection, voterWallet.publicKey);
-    
+
     proposalCreatorTokenAccount = (await getOrCreateAssociatedTokenAccount(
       provider.connection,
       proposalCreatorWallet,
       xMintPda,
       proposalCreatorWallet.publicKey,
     )).address;
-
-    console.log("Proposal Creator Token Account:", proposalCreatorTokenAccount);
   }
 
   describe("1. Initialize treasury", () => {
@@ -95,7 +108,6 @@ describe("vote_dapp", () => {
       }).rpc();
 
       const treasuryAccountData = await program.account.treasuryConfig.fetch(treauryConfigPda);
-      console.log("Treasury Account Data:", treasuryAccountData);
 
       expect(treasuryAccountData.authority.equals(adminWallet.publicKey)).to.be.true;
       expect(treasuryAccountData.xMint.toBase58()).to.equal(xMintPda.toBase58());
@@ -108,17 +120,16 @@ describe("vote_dapp", () => {
 
   describe("2. Buy tokens", () => {
     it("2.1 buys tokens!", async () => {
-      //const tokenBalanceBefore = (await getAccount(connection, proposalCreatorTokenAccount)).amount;
-      program.methods.buyTokens().accounts({
+      const tokenBalanceBefore = (await getAccount(connection, proposalCreatorTokenAccount)).amount;
+      await program.methods.buyTokens().accounts({
         buyer: proposalCreatorWallet.publicKey,
         // treasuryTokenAccount: treasuryTokenAccount, // Not needed - tokens are minted directly to buyer_token_account
         buyerTokenAccount: proposalCreatorTokenAccount,
         //xMint: xMintPda,
       }).signers([proposalCreatorWallet]).rpc();
 
-      console.log(proposalCreatorTokenAccount);
-      //const tokenBalanceAfter = (await getAccount(connection, proposalCreatorTokenAccount)).amount;
-      //expect(new anchor.BN(tokenBalanceAfter).gt(new anchor.BN(tokenBalanceBefore))).to.be.true;
+      const tokenBalanceAfter = (await getAccount(connection, proposalCreatorTokenAccount)).amount;
+      expect(new anchor.BN(tokenBalanceAfter).gt(new anchor.BN(tokenBalanceBefore))).to.be.true;
     });
 
 
@@ -129,11 +140,58 @@ describe("vote_dapp", () => {
       const tx = await program.methods.registerVoter().accounts({
         authority: voterWallet.publicKey,
       }).signers([voterWallet]).rpc();
-      
+
       const voterAccountData = await program.account.voter.fetch(voterPda);
-      console.log("Voter Account:", voterAccountData);
       expect(voterAccountData.voterId.equals(voterWallet.publicKey)).to.be.true;
     });
   });
 
+  describe("4. Register proposal", () => {
+    it("4.1 registers proposal!", async () => {
+      const currentBlockTime = await getBlockTime(connection);
+      const deadlineTime = new anchor.BN(currentBlockTime + 1000 * 60 * 60 * 24); // 1 day
+      const proposalInfo = "Lets Get Rusty!";
+      const tokenAmount = new anchor.BN(1_000_000);
+
+      const tx = await program.methods.registerProposal(proposalInfo.toString(), deadlineTime, tokenAmount).accounts({
+        authority: proposalCreatorWallet.publicKey,
+        proposalTokenAccount: proposalCreatorTokenAccount,
+        proposalCounterAccount: proposalCounterPda,
+        treasuryTokenAccount: treasuryTokenAccount,
+        xMint: xMintPda,
+      }).signers([proposalCreatorWallet]).rpc();
+
+      let proposalAccountData = await program.account.proposal.fetch(proposalPda);
+      let proposalCounterData = await program.account.proposalCounter.fetch(proposalCounterPda);
+
+      expect(proposalCounterData.proposalCount).to.equal(PROPOSAL_ID + 1);
+
+      expect(proposalAccountData.proposalInfo.toString()).to.equal(proposalInfo);
+      expect(proposalAccountData.deadline.toNumber()).to.equal(deadlineTime.toNumber());
+      expect(proposalAccountData.authority.equals(proposalCreatorWallet.publicKey)).to.be.true;
+      expect(proposalAccountData.proposalId).to.equal(PROPOSAL_ID);
+    });
+
+    it("4.2 fails to register proposal with insufficient token amount!", async () => {
+      const currentBlockTime = await getBlockTime(connection);
+      const deadlineTime = new anchor.BN(currentBlockTime + 1000 * 60 * 60 * 24); // 1 day
+      const proposalInfo = "Lets Get Rusty!";
+      const tokenAmount = new anchor.BN(999_999);
+
+      try {
+        await program.methods.registerProposal(proposalInfo.toString(), deadlineTime, tokenAmount).accounts({
+          authority: proposalCreatorWallet.publicKey,
+          proposalTokenAccount: proposalCreatorTokenAccount,
+          proposalCounterAccount: proposalCounterPda,
+          treasuryTokenAccount: treasuryTokenAccount,
+          xMint: xMintPda,
+        }).signers([proposalCreatorWallet]).rpc();
+
+      } catch (err) {
+        expect(err).to.be.instanceOf(Error);
+        const anchorError = err as anchor.AnchorError;
+        expect(anchorError.error.errorCode.code).to.equal("MinimumProposalTokenAmountNotMet");
+      }
+    });
+  });
 });
