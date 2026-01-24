@@ -4,10 +4,12 @@ use anchor_spl::token::{mint_to, transfer, MintTo, Token, Transfer};
 
 mod contexts;
 mod errors;
+mod events;
 mod state;
 
 use contexts::*;
 use errors::*;
+use events::*;
 declare_id!("3tSg7dX3NRgNsCyFL4fGw6RWzjhWUUeSCvveBVaZ8PB5");
 
 #[program]
@@ -122,6 +124,13 @@ pub mod vote_dapp {
             .checked_add(1)
             .ok_or(VoteError::ProposalCounterOverflow)?;
 
+        emit!(ProposalRegistered {
+            proposal_id: proposal_account.proposal_id,
+            creator: proposal_account.authority,
+            proposal_info: proposal_account.proposal_info.clone(),
+            deadline: proposal_account.deadline,
+            timestamp: Clock::get()?.unix_timestamp,
+        });
         Ok(())
     }
 
@@ -156,6 +165,74 @@ pub mod vote_dapp {
             .number_of_votes
             .checked_add(1)
             .ok_or(VoteError::ProposalVoteOverflow)?;
+
+        Ok(())
+    }
+
+    pub fn pick_winner(ctx: Context<PickWinner>, proposal_id: u8) -> Result<()> {
+        let clock = Clock::get()?;
+        let proposal_account = &mut ctx.accounts.proposal_account;
+        let winner_account = &mut ctx.accounts.winner_account;
+
+        require!(
+            clock.unix_timestamp >= proposal_account.deadline,
+            VoteError::VotingStillOngoing
+        );
+
+        require!(
+            proposal_account.number_of_votes > 0,
+            VoteError::ProposalHasNoVotes
+        );
+
+        if proposal_account.number_of_votes > winner_account.winning_votes {
+            winner_account.winner_proposal_id = proposal_id;
+            winner_account.winning_votes = proposal_account.number_of_votes;
+            winner_account.proposal_info = proposal_account.proposal_info.clone();
+            winner_account.declared_at = clock.unix_timestamp;
+        }
+        Ok(())
+    }
+
+    pub fn close_proposal(ctx: Context<CloseProposal>, proposal_id: u8) -> Result<()> {
+        let clock = Clock::get()?;
+        let proposal_account = &mut ctx.accounts.proposal_account;
+
+        require!(
+            clock.unix_timestamp >= proposal_account.deadline,
+            VoteError::VotingStillOngoing
+        );
+
+        Ok(())
+    }
+
+    pub fn close_voter(ctx: Context<CloseVoter>) -> Result<()> {
+        emit!(VoterAccountClosed {
+            voter: ctx.accounts.voter_account.voter_id,
+            rent_recovered_to: ctx.accounts.authority.key(),
+            timestamp: Clock::get()?.unix_timestamp,
+        });
+        Ok(())
+    }
+
+    pub fn withdraw_sol(ctx: Context<WithdrawSol>, amount: u64) -> Result<()> {
+        let treasury_config_account = &mut ctx.accounts.treasury_config_account;
+
+        let sol_vault_seeds = &[b"sol_vault".as_ref(), &[treasury_config_account.bump]];
+        let signer_seeds = &[&sol_vault_seeds[..]];
+
+        let transfer_ix = anchor_lang::system_program::Transfer {
+            from: ctx.accounts.sol_vault.to_account_info(),
+            to: ctx.accounts.authority.to_account_info(),
+        };
+
+        system_program::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.system_program.to_account_info(),
+                transfer_ix,
+                signer_seeds,
+            ),
+            amount,
+        )?;
 
         Ok(())
     }

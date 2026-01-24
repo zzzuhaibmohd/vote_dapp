@@ -14,4 +14,10 @@ pub enum VoteError {
     ProposalEnded,
     #[msg("Proposal vote overflow")]
     ProposalVoteOverflow,
+    #[msg("Proposal has no votes")]
+    ProposalHasNoVotes,
+    #[msg("Voting still ongoing")]
+    VotingStillOngoing,
+    #[msg("Unauthorized access")]
+    UnauthorizedAccess,
 }

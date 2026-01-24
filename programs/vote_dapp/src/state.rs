@@ -35,3 +35,13 @@ pub struct ProposalCounter {
     pub authority: Pubkey,
     pub proposal_count: u8, // used to store the proposal id, only one instance is needed
 }
+
+#[account]
+#[derive(InitSpace)]
+pub struct Winner {
+    pub winner_proposal_id: u8,
+    pub winning_votes: u8,
+    #[max_len(64)]
+    pub proposal_info: String,
+    pub declared_at: i64,
+}

@@ -1,3 +1,4 @@
+use crate::errors::*;
 use crate::state::*;
 use anchor_lang::prelude::*;
 use anchor_spl::{
@@ -167,4 +168,57 @@ pub struct Vote<'info> {
     pub proposal_account: Account<'info, Proposal>,
 
     pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+#[instruction(proposal_id: u8)]
+pub struct PickWinner<'info> {
+    #[account(init_if_needed, payer = authority, space = 8 + Winner::INIT_SPACE, seeds = [b"winner"], bump)]
+    pub winner_account: Account<'info, Winner>,
+
+    #[account(mut, seeds = [b"proposal", proposal_id.to_le_bytes().as_ref()], bump)]
+    pub proposal_account: Account<'info, Proposal>,
+
+    #[account(mut)]
+    pub authority: Signer<'info>,
+
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(proposal_id: u8)]
+pub struct CloseProposal<'info> {
+    #[account(mut, seeds = [b"proposal", proposal_id.to_le_bytes().as_ref()], bump, close = destination, constraint=proposal_account.authority == authority.key() @ VoteError::UnauthorizedAccess)]
+    pub proposal_account: Account<'info, Proposal>,
+
+    /// CHECK: This account will recieve the rent
+    #[account(mut)]
+    pub destination: AccountInfo<'info>, // close = destination
+
+    #[account(mut)]
+    pub authority: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct CloseVoter<'info> {
+    #[account(mut, seeds = [b"voter", authority.key().as_ref()], bump, close = authority)]
+    pub voter_account: Account<'info, Voter>,
+
+    #[account(mut)]
+    pub authority: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct WithdrawSol<'info> {
+    #[account(mut, seeds = [b"treasury_config"], bump, constraint=treasury_config_account.authority == authority.key() @ VoteError::UnauthorizedAccess)]
+    pub treasury_config_account: Account<'info, TreasuryConfig>,
+
+    #[account(mut, seeds = [b"sol_vault"], bump = treasury_config_account.bump)]
+    /// CHECK: This PDA holds the SOL tokens
+    pub sol_vault: AccountInfo<'info>,
+
+    #[account(mut)]
+    pub authority: Signer<'info>,
+
+    pub system_program: Program<'info, System>,
 }

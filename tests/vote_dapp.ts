@@ -16,6 +16,7 @@ const SEEDS = {
   VOTER: "voter",
   PROPOSAL: "proposal",
   PROPOSAL_COUNTER: "proposal_counter",
+  WINNER: "winner",
 } as const;
 
 const findPda = (progamId: anchor.web3.PublicKey, seeds: (Buffer | Uint8Array)[]): anchor.web3.PublicKey => {
@@ -67,6 +68,7 @@ describe("vote_dapp", () => {
   let proposalPda: anchor.web3.PublicKey;
   let proposalCounterPda: anchor.web3.PublicKey;
   let voterTokenAccount: anchor.web3.PublicKey;
+  let winnerPda: anchor.web3.PublicKey;
 
   beforeEach(async () => {
     treauryConfigPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.TREASURY_CONFIG)]);
@@ -76,10 +78,10 @@ describe("vote_dapp", () => {
     voterPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.VOTER), voterWallet.publicKey.toBuffer()]);
     proposalPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.PROPOSAL), Buffer.from([PROPOSAL_ID])]); // @note -> 1 is the proposal id
     proposalCounterPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.PROPOSAL_COUNTER)]);
+    winnerPda = findPda(program.programId, [anchor.utils.bytes.utf8.encode(SEEDS.WINNER)]);
   });
 
   const createTokenAccounts = async () => {
-    console.log("Creating token accounts...");
     treasuryTokenAccount = (await getOrCreateAssociatedTokenAccount(
       provider.connection,
       adminWallet,
@@ -166,7 +168,7 @@ describe("vote_dapp", () => {
   describe("4. Register proposal", () => {
     it("4.1 registers proposal!", async () => {
       const currentBlockTime = await getBlockTime(connection);
-      const deadlineTime = new anchor.BN(currentBlockTime + 1000 * 60 * 60 * 24); // 1 day
+      const deadlineTime = new anchor.BN(currentBlockTime + 10); // 10 seconds
       const proposalInfo = "Lets Get Rusty!";
       const tokenAmount = new anchor.BN(1_000_000);
 
@@ -224,6 +226,84 @@ describe("vote_dapp", () => {
       }).signers([voterWallet]).rpc();
 
     });
+  });
 
+  describe("6. Picking a Winner", () => {
+    it("6.1 should FAIL to pick a winner when voting is still ongoing!", async () => {
+      try {
+        await program.methods.pickWinner(PROPOSAL_ID).accounts({
+          authority: proposalCreatorWallet.publicKey,
+        }).signers([proposalCreatorWallet]).rpc();
+      } catch (err) {
+        expect(err).to.be.instanceOf(Error);
+        const anchorError = err as anchor.AnchorError;
+        expect(anchorError.error.errorCode.code).to.equal("VotingStillOngoing");
+      }
+    });
+
+    it("6.2 shoudl PASS to pick a winner when voting is complete!", async () => {
+
+      const deadline = (await program.account.proposal.fetch(proposalPda)).deadline.toNumber();
+      await new Promise(resolve => setTimeout(resolve, 10000));
+      const tx = await program.methods.pickWinner(PROPOSAL_ID).accountsPartial({
+        authority: adminWallet.publicKey,
+      }).signers([adminWallet]).rpc();
+
+      const winnerAccountData = await program.account.winner.fetch(winnerPda);
+      expect(winnerAccountData.winnerProposalId).to.equal(PROPOSAL_ID);
+      expect(winnerAccountData.winningVotes).to.equal(1);
+    });
+  });
+
+  describe("7. Closing a Proposal", () => {
+    it("7.1 should PASS to close a proposal when voting is complete!", async () => {
+      const accountInfoBefore = await connection.getAccountInfo(proposalPda);
+      expect(accountInfoBefore).to.not.be.null;
+      await program.methods.closeProposal(PROPOSAL_ID).accounts({
+        authority: proposalCreatorWallet.publicKey,
+        destination: proposalCreatorWallet.publicKey,
+      }).signers([proposalCreatorWallet]).rpc();
+      const accountInfoAfter = await connection.getAccountInfo(proposalPda);
+      expect(accountInfoAfter).to.be.null;
+    });
+  });
+
+  describe("8. Closing a Voter", () => {
+    it("8.1 should PASS to close a voter!", async () => {
+      const accountInfoBefore = await connection.getAccountInfo(voterPda);
+      expect(accountInfoBefore).to.not.be.null;
+      await program.methods.closeVoter().accounts({
+        authority: voterWallet.publicKey,
+      }).signers([voterWallet]).rpc();
+      const accountInfoAfter = await connection.getAccountInfo(voterPda);
+      expect(accountInfoAfter).to.be.null;
+    });
+  });
+
+  describe("9. Withdrawing SOL", () => {
+    it("9.1 should PASS to withdraw SOL!", async () => {
+      const amount = new anchor.BN(100_000_000); // 0.1 SOL
+      const solBalanceBefore = await connection.getBalance(adminWallet.publicKey);
+
+
+      await program.methods.withdrawSol(amount).accounts({
+        authority: adminWallet.publicKey,
+      }).signers([adminWallet]).rpc();
+
+      const solBalanceAfter = await connection.getBalance(adminWallet.publicKey);
+      expect(solBalanceAfter).to.be.greaterThan(solBalanceBefore);
+    });
+    it("9.2 should FAIL to withdraw SOL when not authorized!", async () => {
+      const amount = new anchor.BN(100_000_000); // 0.1 SOL
+      try {
+        await program.methods.withdrawSol(amount).accounts({
+          authority: voterWallet.publicKey,
+        }).signers([voterWallet]).rpc();
+      } catch (err) {
+        expect(err).to.be.instanceOf(Error);
+        const anchorError = err as anchor.AnchorError;
+        expect(anchorError.error.errorCode.code).to.equal("UnauthorizedAccess");
+      }
+    });
   });
 });
