@@ -22,6 +22,11 @@ pub mod vote_dapp {
         sol_price: u64,
         tokens_per_purchase: u64,
     ) -> Result<()> {
+        require!(
+            sol_price & tokens_per_purchase > 0,
+            VoteError::InvalidInputPrice
+        );
+
         let treasury_config_account = &mut ctx.accounts.treasury_config_account;
         treasury_config_account.authority = ctx.accounts.authority.key();
         treasury_config_account.bump = ctx.bumps.sol_vault;
@@ -37,14 +42,15 @@ pub mod vote_dapp {
         proposal_counter_account.authority = ctx.accounts.authority.key();
         proposal_counter_account.proposal_count = 1;
 
+        emit!(TreasuryConfigInitialized {
+            authority: ctx.accounts.authority.key(),
+            timestamp: Clock::get()?.unix_timestamp,
+        });
+
         Ok(())
     }
 
     pub fn buy_tokens(ctx: Context<BuyTokens>) -> Result<()> {
-        // 1. user will transfer SOL to the sol_vault
-        // 2. X_mint token will be minted to the user's account
-        // 3. we need treasury_config account to get the sol_price and tokens_per_purchase
-
         let treasury_config_account = &mut ctx.accounts.treasury_config_account;
         let sol = treasury_config_account.sol_price; // the amount of SOL to pay
         let token_amount = treasury_config_account.tokens_per_purchase; // the amount of x_mint tokens to mint
@@ -52,12 +58,12 @@ pub mod vote_dapp {
         let transfer_ix = anchor_lang::system_program::Transfer {
             from: ctx.accounts.buyer.to_account_info(),
             to: ctx.accounts.sol_vault.to_account_info(),
-        }; // create an instruction
+        }; // create an instruction to transfer SOL from the buyer to the sol_vault
 
         let transfer_ix_result = system_program::transfer(
             CpiContext::new(ctx.accounts.system_program.to_account_info(), transfer_ix),
             sol,
-        )?; // invoke the CPI instruction to transfer SOL from the buyer to the sol_vault
+        )?; // @note -> invoke the CPI instruction to transfer SOL from the buyer to the sol_vault
 
         let mint_authority_seeds = &[b"mint_authority".as_ref(), &[ctx.bumps.mint_authority]];
         let signer_seeds = &[&mint_authority_seeds[..]];
@@ -66,15 +72,22 @@ pub mod vote_dapp {
             mint: ctx.accounts.x_mint.to_account_info(),
             to: ctx.accounts.buyer_token_account.to_account_info(),
             authority: ctx.accounts.mint_authority.to_account_info(),
-        }; //
+        }; // create pre-requisites for the CPI instruction to mint the x_mint tokens to the buyer_token_account
 
         let mint_to_ix = CpiContext::new_with_signer(
             ctx.accounts.token_program.to_account_info(),
             cpi_accounts,
             signer_seeds,
-        );
+        ); //@note -> create a CPI context and later invoke it
 
         mint_to(mint_to_ix, token_amount)?;
+
+        emit!(TokensPurchased {
+            buyer: ctx.accounts.buyer.key(),
+            tokens_purchased: token_amount,
+            sol_spent: sol,
+            timestamp: Clock::get()?.unix_timestamp,
+        });
 
         Ok(())
     }
@@ -83,6 +96,10 @@ pub mod vote_dapp {
         let voter_account = &mut ctx.accounts.voter_account;
         voter_account.voter_id = ctx.accounts.authority.key();
         voter_account.proposal_voted = 0;
+        emit!(VoterRegistered {
+            voter: ctx.accounts.authority.key(),
+            timestamp: Clock::get()?.unix_timestamp,
+        });
         Ok(())
     }
 
@@ -109,7 +126,7 @@ pub mod vote_dapp {
 
         let transfer_ctx =
             CpiContext::new(ctx.accounts.token_program.to_account_info(), cpi_accounts);
-        transfer(transfer_ctx, token_amount)?; // Make the CPI via the Token Program
+        transfer(transfer_ctx, token_amount)?; // @note -> invoke CPI to transfer x_mint tokens
 
         let proposal_account = &mut ctx.accounts.proposal_account;
         proposal_account.authority = ctx.accounts.authority.key();
@@ -157,7 +174,7 @@ pub mod vote_dapp {
 
         let transfer_ctx =
             CpiContext::new(ctx.accounts.token_program.to_account_info(), cpi_accounts);
-        transfer(transfer_ctx, token_amount)?; // Make the CPI via the Token Program
+        transfer(transfer_ctx, token_amount)?; // @note -> invoke CPI to transfer x_mint tokens to the proposal
 
         let voter_account = &mut ctx.accounts.voter_account;
         voter_account.proposal_voted = proposal_id;
@@ -165,6 +182,13 @@ pub mod vote_dapp {
             .number_of_votes
             .checked_add(1)
             .ok_or(VoteError::ProposalVoteOverflow)?;
+        //@audit-issue -> currently looks like once the x_mint tokens are transferred they are not refunded back
+
+        emit!(VoteRegistered {
+            voter: ctx.accounts.authority.key(),
+            proposal_id: proposal_id,
+            timestamp: Clock::get()?.unix_timestamp,
+        });
 
         Ok(())
     }
@@ -190,6 +214,10 @@ pub mod vote_dapp {
             winner_account.proposal_info = proposal_account.proposal_info.clone();
             winner_account.declared_at = clock.unix_timestamp;
         }
+        emit!(WinnerDeclared {
+            proposal_id: proposal_id,
+            timestamp: Clock::get()?.unix_timestamp,
+        });
         Ok(())
     }
 
@@ -201,6 +229,11 @@ pub mod vote_dapp {
             clock.unix_timestamp >= proposal_account.deadline,
             VoteError::VotingStillOngoing
         );
+
+        emit!(ProposalClosed {
+            proposal_id: proposal_id,
+            timestamp: Clock::get()?.unix_timestamp,
+        });
 
         Ok(())
     }
@@ -223,7 +256,7 @@ pub mod vote_dapp {
         let transfer_ix = anchor_lang::system_program::Transfer {
             from: ctx.accounts.sol_vault.to_account_info(),
             to: ctx.accounts.authority.to_account_info(),
-        };
+        }; //@note -> signer seeds are used since PDA is involved in transfer
 
         system_program::transfer(
             CpiContext::new_with_signer(
@@ -233,6 +266,12 @@ pub mod vote_dapp {
             ),
             amount,
         )?;
+
+        emit!(SolWithdrawnFromVault {
+            authority: ctx.accounts.authority.key(),
+            amount: amount,
+            timestamp: Clock::get()?.unix_timestamp,
+        });
 
         Ok(())
     }

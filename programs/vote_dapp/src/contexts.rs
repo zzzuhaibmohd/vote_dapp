@@ -15,7 +15,7 @@ pub struct InitializeTreasuryConfig<'info> {
         init,
         payer = authority,
         space = 8 + TreasuryConfig::INIT_SPACE,
-        seeds = [b"treasury_config"], // seed harcoded when only one PDA is needed, if multiple instances are needed, add user key etc
+        seeds = [b"treasury_config"], // @note ->seed harcoded when only one PDA is needed, if multiple instances are needed, add user key etc
         bump
     )]
     pub treasury_config_account: Account<'info, TreasuryConfig>,
@@ -27,7 +27,7 @@ pub struct InitializeTreasuryConfig<'info> {
     #[account(init, payer = authority, associated_token::mint = x_mint,
         associated_token::authority = authority)]
     // only the authority can control the token account i.e., transfer tokens
-    pub treasury_token_account: Account<'info, TokenAccount>,
+    pub treasury_token_account: Account<'info, TokenAccount>, // to hold the x_mint tokens
 
     #[account(
         init,
@@ -58,7 +58,7 @@ pub struct BuyTokens<'info> {
     #[account( // reusing the treasury_config_account to get the stored bump value instead of computing it again
         seeds = [b"treasury_config"], 
         bump,
-        constraint=treasury_config_account.x_mint == x_mint.key(),
+        constraint=treasury_config_account.x_mint == x_mint.key(), // @note -> constraint is used to check if the x_mint token is the same as the one in the treasury_config_account
     )]
     pub treasury_config_account: Account<'info, TreasuryConfig>, // it holds the values of sol_price and tokens_per_purchase which are being used later
 
@@ -66,9 +66,6 @@ pub struct BuyTokens<'info> {
     #[account(mut, seeds = [b"sol_vault"], bump = treasury_config_account.bump)]
     pub sol_vault: AccountInfo<'info>,
 
-    // #[account(mut)] // we are going to transfer the x_mint tokens to this account
-    // pub treasury_token_account: Account<'info, TokenAccount>,
-    // Not used in buy_tokens - tokens are minted directly to buyer_token_account
     #[account(mut, seeds = [b"x_mint"], bump)]
     pub x_mint: Account<'info, Mint>,
 
@@ -112,7 +109,7 @@ pub struct RegisterVoter<'info> {
 
 pub struct RegisterProposal<'info> {
     #[account(mut)]
-    pub authority: Signer<'info>, // the one who pays for the account creation
+    pub authority: Signer<'info>,
 
     #[account(
         init,
@@ -125,8 +122,8 @@ pub struct RegisterProposal<'info> {
 
     #[account(
         mut,
-        // seeds = [b"proposal_counter"],
-        // bump //@note -> codeeater has commented this, lets later understand it
+        seeds = [b"proposal_counter"],
+        bump,
     )]
     pub proposal_counter_account: Account<'info, ProposalCounter>,
 
@@ -147,18 +144,21 @@ pub struct RegisterProposal<'info> {
 #[instruction(proposal_id: u8)]
 pub struct Vote<'info> {
     #[account(mut, seeds = [b"voter", authority.key().as_ref()], bump,
-        constraint=voter_account.proposal_voted == 0,
+        constraint=voter_account.proposal_voted == 0, //@note -> might have to remove this, to allow multiple voting 
     )]
     pub voter_account: Account<'info, Voter>,
 
     pub x_mint: Account<'info, Mint>,
 
     #[account(mut)]
-    pub authority: Signer<'info>, // the one who pays for the account creation
+    pub authority: Signer<'info>,
 
     #[account(
-    mut, constraint=voter_token_account.owner == authority.key(),
-    constraint=voter_token_account.mint == x_mint.key())]
+        mut,
+        constraint=voter_token_account.owner == authority.key(),
+        constraint=voter_token_account.mint == x_mint.key(), // @note -> constraint is used to check if the x_mint token is the same as the one in the voter_token_account
+    )]
+    // @note -> constraint is used to check if the x_mint token is the same as the one in the voter_token_account
     pub voter_token_account: Account<'info, TokenAccount>,
 
     #[account(mut, constraint=treasury_token_account.mint == x_mint.key())]
@@ -174,7 +174,7 @@ pub struct Vote<'info> {
 #[instruction(proposal_id: u8)]
 pub struct PickWinner<'info> {
     #[account(init_if_needed, payer = authority, space = 8 + Winner::INIT_SPACE, seeds = [b"winner"], bump)]
-    pub winner_account: Account<'info, Winner>,
+    pub winner_account: Account<'info, Winner>, //@note -> init_if_needed is used to init only once and use same account for each proposal winner
 
     #[account(mut, seeds = [b"proposal", proposal_id.to_le_bytes().as_ref()], bump)]
     pub proposal_account: Account<'info, Proposal>,
@@ -189,7 +189,7 @@ pub struct PickWinner<'info> {
 #[instruction(proposal_id: u8)]
 pub struct CloseProposal<'info> {
     #[account(mut, seeds = [b"proposal", proposal_id.to_le_bytes().as_ref()], bump, close = destination, constraint=proposal_account.authority == authority.key() @ VoteError::UnauthorizedAccess)]
-    pub proposal_account: Account<'info, Proposal>,
+    pub proposal_account: Account<'info, Proposal>, // close is used to send the rent to the destination account
 
     /// CHECK: This account will recieve the rent
     #[account(mut)]
@@ -202,7 +202,7 @@ pub struct CloseProposal<'info> {
 #[derive(Accounts)]
 pub struct CloseVoter<'info> {
     #[account(mut, seeds = [b"voter", authority.key().as_ref()], bump, close = authority)]
-    pub voter_account: Account<'info, Voter>,
+    pub voter_account: Account<'info, Voter>, //@note -> once the account is closed, the voter might have to register once again as a voter
 
     #[account(mut)]
     pub authority: Signer<'info>,
