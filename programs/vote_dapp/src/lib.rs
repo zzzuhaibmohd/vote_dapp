@@ -94,6 +94,12 @@ pub mod vote_dapp {
 
     pub fn register_voter(ctx: Context<RegisterVoter>) -> Result<()> {
         let voter_account = &mut ctx.accounts.voter_account;
+
+        require!(
+            voter_account.voter_id == Pubkey::default(),
+            VoteError::VoterAlreadyRegistered
+        );
+
         voter_account.voter_id = ctx.accounts.authority.key();
         voter_account.proposal_voted = 0;
         emit!(VoterRegistered {

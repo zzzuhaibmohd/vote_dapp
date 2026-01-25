@@ -31,4 +31,7 @@ pub enum VoteError {
 
     #[msg("Invalid input price")]
     InvalidInputPrice,
+
+    #[msg("Voter already registered")]
+    VoterAlreadyRegistered,
 }

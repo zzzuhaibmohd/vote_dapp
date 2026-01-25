@@ -94,7 +94,7 @@ pub struct RegisterVoter<'info> {
     pub authority: Signer<'info>,
 
     #[account(
-        init,
+        init_if_needed,
         payer = authority,
         space = 8 + Voter::INIT_SPACE,
         seeds = [b"voter", authority.key().as_ref()], // add voter id to the seed to create a unique PDA for each voter
