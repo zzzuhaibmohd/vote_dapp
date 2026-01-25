@@ -177,7 +177,7 @@ anchor deploy   # Deploy to localnet
 
 ## 🧪 Unit Tests
 
-<!-- Add unit test screenshots here -->
+<img width="507" height="449" alt="image" src="https://github.com/user-attachments/assets/fe3b3cab-4be8-4ac8-83b9-64a6286fb5b0" />
 
 ---
 
