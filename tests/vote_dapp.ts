@@ -151,8 +151,8 @@ describe("vote_dapp", () => {
     ).address;
   };
 
-  describe("1. Initialize treasury", () => {
-    it("1.1 should FAIL to initialize treasury with invalid input!", async () => {
+  describe("1. Initialize Treasury", () => {
+    it("1.1 FAIL: Initialize treasury with invalid input", async () => {
       const solPrice = new anchor.BN(0);
       const tokensPerPurchase = new anchor.BN(0);
 
@@ -171,7 +171,7 @@ describe("vote_dapp", () => {
       }
     });
 
-    it("1.2 initializes treasury successfully!", async () => {
+    it("1.2 SUCCESS: Initialize treasury", async () => {
       const solPrice = new anchor.BN(1000_000_000); // 1 SOL
       const tokensPerPurchase = new anchor.BN(1000_000_000); // 1000 tokens
 
@@ -193,8 +193,8 @@ describe("vote_dapp", () => {
     });
   });
 
-  describe("2. Buy tokens", () => {
-    it("2.1 buys tokens for proposal creator!", async () => {
+  describe("2. Buy Tokens", () => {
+    it("2.1 SUCCESS: Buy tokens for proposal creator", async () => {
       const tokenBalanceBefore = (await getAccount(connection, proposalCreatorTokenAccount)).amount;
 
       await program.methods
@@ -210,7 +210,7 @@ describe("vote_dapp", () => {
       expect(new anchor.BN(tokenBalanceAfter).gt(new anchor.BN(tokenBalanceBefore))).to.be.true;
     });
 
-    it("2.2 buys tokens for voter!", async () => {
+    it("2.2 SUCCESS: Buy tokens for voter", async () => {
       const tokenBalanceBefore = (await getAccount(connection, voterTokenAccount)).amount;
 
       await program.methods
@@ -228,7 +228,7 @@ describe("vote_dapp", () => {
   });
 
   describe("3. Voting", () => {
-    it("3.1 registers voter!", async () => {
+    it("3.1 SUCCESS: Register voter", async () => {
       await program.methods
         .registerVoter()
         .accounts({
@@ -240,7 +240,7 @@ describe("vote_dapp", () => {
       const voterAccountData = await program.account.voteRecord.fetch(voterPda);
       expect(voterAccountData.voter.equals(voterWallet.publicKey)).to.be.true;
     });
-    it("3.2 should FAIL to register voter when already registered!", async () => {
+    it("3.2 FAIL: Register voter when already registered", async () => {
       try {
         await program.methods
           .registerVoter()
@@ -257,8 +257,8 @@ describe("vote_dapp", () => {
     });
   });
 
-  describe("4. Register proposal", () => {
-    it("4.1 should FAIL to register proposal with invalid deadline!", async () => {
+  describe("4. Register Proposal", () => {
+    it("4.1 FAIL: Register proposal with invalid deadline", async () => {
       const currentBlockTime = await getBlockTime(connection);
       const deadlineTime = new anchor.BN(currentBlockTime - 1);
       const proposalInfo = "Lets Get Rusty!";
@@ -282,7 +282,7 @@ describe("vote_dapp", () => {
       }
     });
 
-    it("4.2 should FAIL to register proposal with insufficient token amount!", async () => {
+    it("4.2 FAIL: Register proposal with insufficient token amount", async () => {
       const currentBlockTime = await getBlockTime(connection);
       const oneDayInSeconds = 1000 * 60 * 60 * 24;
       const deadlineTime = new anchor.BN(currentBlockTime + oneDayInSeconds);
@@ -306,7 +306,7 @@ describe("vote_dapp", () => {
         expect(anchorError.error.errorCode.code).to.equal("MinimumProposalTokenAmountNotMet");
       }
     });
-    it("4.3 registers proposal successfully!", async () => {
+    it("4.3 SUCCESS: Register proposal", async () => {
       const currentBlockTime = await getBlockTime(connection);
       const deadlineTime = new anchor.BN(currentBlockTime + TEST_DEADLINE_OFFSET_SECONDS);
       const proposalInfo = "Lets Get Rusty!";
@@ -335,7 +335,7 @@ describe("vote_dapp", () => {
   });
 
   describe("5. Casting a Vote", () => {
-    it("5.1 casts a vote successfully!", async () => { //@note: there is no yes/ no, assumption is that if voted then agree to the proposal
+    it("5.1 SUCCESS: Cast a vote", async () => { //@note: there is no yes/ no, assumption is that if voted then agree to the proposal
       const tokenAmount = new anchor.BN(MIN_PROPOSAL_TOKEN_AMOUNT);
 
       await program.methods
@@ -350,7 +350,7 @@ describe("vote_dapp", () => {
         .rpc();
     });
 
-    it("5.2 should FAIL to cast a vote when voted twice for the same proposal!", async () => {
+    it("5.2 FAIL: Cast a vote when voted twice for the same proposal", async () => {
       const tokenAmount = new anchor.BN(MIN_PROPOSAL_TOKEN_AMOUNT);
 
       try {
@@ -373,7 +373,7 @@ describe("vote_dapp", () => {
   });
 
   describe("6. Picking a Winner", () => {
-    it("6.1 should FAIL to pick a winner when voting is not complete!", async () => {
+    it("6.1 FAIL: Pick a winner when voting is not complete", async () => {
       try {
         await program.methods
           .pickWinner(PROPOSAL_ID)
@@ -389,7 +389,7 @@ describe("vote_dapp", () => {
       }
     });
 
-    it("6.2 should PASS to pick a winner when voting is complete!", async () => {
+    it("6.2 SUCCESS: Pick a winner when voting is complete", async () => {
       const deadline = (await program.account.proposal.fetch(proposalPda)).deadline.toNumber();
       // wait for the time of deadline to pass
       await new Promise(resolve => setTimeout(resolve, VOTING_WAIT_TIME_MS));
@@ -409,7 +409,7 @@ describe("vote_dapp", () => {
   });
 
   describe("7. Closing a Proposal", () => {
-    it("7.1 should PASS to close a proposal when voting is complete!", async () => {
+    it("7.1 SUCCESS: Close a proposal when voting is complete", async () => {
       const accountInfoBefore = await connection.getAccountInfo(proposalPda);
       expect(accountInfoBefore).to.not.be.null;
 
@@ -428,7 +428,7 @@ describe("vote_dapp", () => {
   });
 
   describe("8. Closing a Voter", () => {
-    it("8.1 should PASS to close a voter!", async () => {
+    it("8.1 SUCCESS: Close a voter", async () => {
       const accountInfoBefore = await connection.getAccountInfo(voterPda);
       expect(accountInfoBefore).to.not.be.null;
 
@@ -446,7 +446,7 @@ describe("vote_dapp", () => {
   });
 
   describe("9. Withdrawing SOL", () => {
-    it("9.1 should PASS to withdraw SOL!", async () => {
+    it("9.1 SUCCESS: Withdraw SOL", async () => {
       const amount = new anchor.BN(WITHDRAW_AMOUNT); // 0.1 SOL
       const solBalanceBefore = await connection.getBalance(adminWallet.publicKey);
 
@@ -462,7 +462,7 @@ describe("vote_dapp", () => {
       expect(solBalanceAfter).to.be.greaterThan(solBalanceBefore);
     });
 
-    it("9.2 should FAIL to withdraw SOL when not authorized!", async () => {
+    it("9.2 FAIL: Withdraw SOL when not authorized", async () => {
       const amount = new anchor.BN(WITHDRAW_AMOUNT); // 0.1 SOL
 
       try {
