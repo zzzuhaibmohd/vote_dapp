@@ -13,17 +13,20 @@ pub struct TreasuryConfig {
 
 #[account]
 #[derive(InitSpace)]
-pub struct Voter {
-    pub voter_id: Pubkey,
-    pub proposal_voted: u8, //@note -> current each voter can vote only once across all proposals? Need to fix it at end!
-                            // not sure how much code changes are needed to fix this!
+pub struct VoteRecord {
+    pub voter: Pubkey,
+    pub proposal_id: u8,
+    pub token_amount: u64,
+    pub voted_at: i64,
+    pub vote_choice: bool, // true = Yes, false = No
 }
 
 #[account]
 #[derive(InitSpace)]
 pub struct Proposal {
     pub proposal_id: u8,
-    pub number_of_votes: u8,
+    pub yes_votes: u8, // number of yes votes
+    pub no_votes: u8,  // number of no votes
     pub deadline: i64,
     #[max_len(64)]
     //@note -> String does not have a fixed size, so we need to specify the max length

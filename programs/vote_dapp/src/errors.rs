@@ -20,9 +20,6 @@ pub enum VoteError {
     #[msg("Proposal vote overflow")]
     ProposalVoteOverflow,
 
-    #[msg("Proposal has no votes")]
-    ProposalHasNoVotes,
-
     #[msg("Voting still ongoing")]
     VotingStillOngoing,
 
@@ -34,4 +31,7 @@ pub enum VoteError {
 
     #[msg("Voter already registered")]
     VoterAlreadyRegistered,
+
+    #[msg("Voter has already voted on this proposal")]
+    AlreadyVotedOnProposal,
 }

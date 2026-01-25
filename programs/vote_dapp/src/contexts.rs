@@ -96,11 +96,11 @@ pub struct RegisterVoter<'info> {
     #[account(
         init_if_needed,
         payer = authority,
-        space = 8 + Voter::INIT_SPACE,
+        space = 8 + VoteRecord::INIT_SPACE,
         seeds = [b"voter", authority.key().as_ref()], // add voter id to the seed to create a unique PDA for each voter
         bump
     )]
-    pub voter_account: Account<'info, Voter>,
+    pub voter_account: Account<'info, VoteRecord>,
 
     pub system_program: Program<'info, System>, // Required for account creation operations
 }
@@ -143,10 +143,17 @@ pub struct RegisterProposal<'info> {
 #[derive(Accounts)]
 #[instruction(proposal_id: u8)]
 pub struct Vote<'info> {
-    #[account(mut, seeds = [b"voter", authority.key().as_ref()], bump,
-        constraint=voter_account.proposal_voted == 0, //@note -> might have to remove this, to allow multiple voting 
+    #[account(mut, seeds = [b"voter", authority.key().as_ref()], bump)]
+    pub voter_account: Account<'info, VoteRecord>,
+
+    #[account(
+        init_if_needed,
+        payer = authority,
+        space = 8 + VoteRecord::INIT_SPACE,
+        seeds = [b"vote", authority.key().as_ref(), proposal_id.to_le_bytes().as_ref()],
+        bump
     )]
-    pub voter_account: Account<'info, Voter>,
+    pub vote_record: Account<'info, VoteRecord>,
 
     pub x_mint: Account<'info, Mint>,
 
@@ -168,6 +175,8 @@ pub struct Vote<'info> {
     pub proposal_account: Account<'info, Proposal>,
 
     pub token_program: Program<'info, Token>,
+
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
@@ -202,7 +211,7 @@ pub struct CloseProposal<'info> {
 #[derive(Accounts)]
 pub struct CloseVoter<'info> {
     #[account(mut, seeds = [b"voter", authority.key().as_ref()], bump, close = authority)]
-    pub voter_account: Account<'info, Voter>, //@note -> once the account is closed, the voter might have to register once again as a voter
+    pub voter_account: Account<'info, VoteRecord>, //@note -> once the account is closed, the voter might have to register once again as a voter
 
     #[account(mut)]
     pub authority: Signer<'info>,

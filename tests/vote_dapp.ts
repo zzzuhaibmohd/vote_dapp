@@ -237,8 +237,8 @@ describe("vote_dapp", () => {
         .signers([voterWallet])
         .rpc();
 
-      const voterAccountData = await program.account.voter.fetch(voterPda);
-      expect(voterAccountData.voterId.equals(voterWallet.publicKey)).to.be.true;
+      const voterAccountData = await program.account.voteRecord.fetch(voterPda);
+      expect(voterAccountData.voter.equals(voterWallet.publicKey)).to.be.true;
     });
     it("3.2 should FAIL to register voter when already registered!", async () => {
       try {
@@ -339,7 +339,7 @@ describe("vote_dapp", () => {
       const tokenAmount = new anchor.BN(MIN_PROPOSAL_TOKEN_AMOUNT);
 
       await program.methods
-        .proposalToVote(PROPOSAL_ID, tokenAmount)
+        .proposalToVote(PROPOSAL_ID, tokenAmount, true)
         .accounts({
           authority: voterWallet.publicKey,
           voterTokenAccount: voterTokenAccount,
@@ -348,6 +348,27 @@ describe("vote_dapp", () => {
         })
         .signers([voterWallet])
         .rpc();
+    });
+
+    it("5.2 should FAIL to cast a vote when voted twice for the same proposal!", async () => {
+      const tokenAmount = new anchor.BN(MIN_PROPOSAL_TOKEN_AMOUNT);
+
+      try {
+        await program.methods
+          .proposalToVote(PROPOSAL_ID, tokenAmount, true)
+          .accounts({
+            authority: voterWallet.publicKey,
+            voterTokenAccount: voterTokenAccount,
+            treasuryTokenAccount: treasuryTokenAccount,
+            xMint: xMintPda,
+          })
+          .signers([voterWallet])
+          .rpc();
+      } catch (err) {
+        expect(err).to.be.instanceOf(Error);
+        const anchorError = err as anchor.AnchorError;
+        expect(anchorError.error.errorCode.code).to.equal("AlreadyVotedOnProposal");
+      }
     });
   });
 

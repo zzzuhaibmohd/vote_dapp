@@ -96,12 +96,11 @@ pub mod vote_dapp {
         let voter_account = &mut ctx.accounts.voter_account;
 
         require!(
-            voter_account.voter_id == Pubkey::default(),
+            voter_account.voter == Pubkey::default(),
             VoteError::VoterAlreadyRegistered
         );
 
-        voter_account.voter_id = ctx.accounts.authority.key();
-        voter_account.proposal_voted = 0;
+        voter_account.voter = ctx.accounts.authority.key();
         emit!(VoterRegistered {
             voter: ctx.accounts.authority.key(),
             timestamp: Clock::get()?.unix_timestamp,
@@ -138,6 +137,8 @@ pub mod vote_dapp {
         proposal_account.authority = ctx.accounts.authority.key();
         proposal_account.proposal_info = proposal_info;
         proposal_account.deadline = deadline;
+        proposal_account.yes_votes = 0;
+        proposal_account.no_votes = 0;
 
         let proposal_counter_account = &mut ctx.accounts.proposal_counter_account;
         proposal_account.proposal_id = proposal_counter_account.proposal_count;
@@ -157,7 +158,12 @@ pub mod vote_dapp {
         Ok(())
     }
 
-    pub fn proposal_to_vote(ctx: Context<Vote>, proposal_id: u8, token_amount: u64) -> Result<()> {
+    pub fn proposal_to_vote(
+        ctx: Context<Vote>,
+        proposal_id: u8,
+        token_amount: u64,
+        vote_choice: bool, // true = Yes, false = No
+    ) -> Result<()> {
         let clock = Clock::get()?;
 
         let proposal_account = &mut ctx.accounts.proposal_account;
@@ -172,6 +178,13 @@ pub mod vote_dapp {
             VoteError::MinimumProposalTokenAmountNotMet
         );
 
+        // Check if voter has already voted on this proposal
+        let vote_record = &mut ctx.accounts.vote_record;
+        require!(
+            vote_record.voter == Pubkey::default(),
+            VoteError::AlreadyVotedOnProposal
+        );
+
         let cpi_accounts = Transfer {
             from: ctx.accounts.voter_token_account.to_account_info(),
             to: ctx.accounts.treasury_token_account.to_account_info(),
@@ -182,18 +195,31 @@ pub mod vote_dapp {
             CpiContext::new(ctx.accounts.token_program.to_account_info(), cpi_accounts);
         transfer(transfer_ctx, token_amount)?; // @note -> invoke CPI to transfer x_mint tokens to the proposal
 
-        let voter_account = &mut ctx.accounts.voter_account;
-        voter_account.proposal_voted = proposal_id;
-        proposal_account.number_of_votes = proposal_account
-            .number_of_votes
-            .checked_add(1)
-            .ok_or(VoteError::ProposalVoteOverflow)?;
+        // Record the vote
+        vote_record.voter = ctx.accounts.authority.key();
+        vote_record.proposal_id = proposal_id;
+        vote_record.token_amount = token_amount;
+        vote_record.voted_at = clock.unix_timestamp;
+        vote_record.vote_choice = vote_choice;
+
+        // Update proposal vote counts
+        if vote_choice {
+            proposal_account.yes_votes = proposal_account
+                .yes_votes
+                .checked_add(1)
+                .ok_or(VoteError::ProposalVoteOverflow)?;
+        } else {
+            proposal_account.no_votes = proposal_account
+                .no_votes
+                .checked_add(1)
+                .ok_or(VoteError::ProposalVoteOverflow)?;
+        }
         //@audit-issue -> currently looks like once the x_mint tokens are transferred they are not refunded back
 
         emit!(VoteRegistered {
             voter: ctx.accounts.authority.key(),
             proposal_id: proposal_id,
-            timestamp: Clock::get()?.unix_timestamp,
+            timestamp: clock.unix_timestamp,
         });
 
         Ok(())
@@ -209,14 +235,12 @@ pub mod vote_dapp {
             VoteError::VotingStillOngoing
         );
 
-        require!(
-            proposal_account.number_of_votes > 0,
-            VoteError::ProposalHasNoVotes
-        );
-
-        if proposal_account.number_of_votes > winner_account.winning_votes {
+        // Only consider proposals with more yes votes than no votes, and compare by yes_votes
+        if proposal_account.yes_votes > proposal_account.no_votes
+            && proposal_account.yes_votes > winner_account.winning_votes
+        {
             winner_account.winner_proposal_id = proposal_id;
-            winner_account.winning_votes = proposal_account.number_of_votes;
+            winner_account.winning_votes = proposal_account.yes_votes;
             winner_account.proposal_info = proposal_account.proposal_info.clone();
             winner_account.declared_at = clock.unix_timestamp;
         }
@@ -246,7 +270,7 @@ pub mod vote_dapp {
 
     pub fn close_voter(ctx: Context<CloseVoter>) -> Result<()> {
         emit!(VoterAccountClosed {
-            voter: ctx.accounts.voter_account.voter_id,
+            voter: ctx.accounts.voter_account.voter,
             rent_recovered_to: ctx.accounts.authority.key(),
             timestamp: Clock::get()?.unix_timestamp,
         });
