@@ -173,7 +173,7 @@ describe("vote_dapp", () => {
 
     it("1.2 SUCCESS: Initialize treasury", async () => {
       const solPrice = new anchor.BN(1000_000_000); // 1 SOL
-      const tokensPerPurchase = new anchor.BN(1000_000_000); // 1000 tokens
+      const tokensPerPurchase = new anchor.BN(1000_000_000); // 1 TOKEN since decimals is 9
 
       await program.methods
         .initialize(solPrice, tokensPerPurchase)
@@ -237,7 +237,7 @@ describe("vote_dapp", () => {
         .signers([voterWallet])
         .rpc();
 
-      const voterAccountData = await program.account.voteRecord.fetch(voterPda);
+      const voterAccountData = await program.account.voter.fetch(voterPda);
       expect(voterAccountData.voter.equals(voterWallet.publicKey)).to.be.true;
     });
     it("3.2 FAIL: Register voter when already registered", async () => {

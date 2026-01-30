@@ -13,6 +13,13 @@ pub struct TreasuryConfig {
 
 #[account]
 #[derive(InitSpace)]
+pub struct Voter {
+    pub voter: Pubkey,
+    pub registered_at: i64,
+}
+
+#[account]
+#[derive(InitSpace)]
 pub struct VoteRecord {
     pub voter: Pubkey,
     pub proposal_id: u8,

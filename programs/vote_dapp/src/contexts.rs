@@ -21,7 +21,7 @@ pub struct InitializeTreasuryConfig<'info> {
     pub treasury_config_account: Account<'info, TreasuryConfig>,
 
     #[account(init, payer = authority, mint::authority = mint_authority,
-        mint::decimals = 6, seeds = [b"x_mint"], bump)]
+        mint::decimals = 9, seeds = [b"x_mint"], bump)]
     pub x_mint: Account<'info, Mint>,
 
     #[account(init, payer = authority, associated_token::mint = x_mint,
@@ -96,11 +96,11 @@ pub struct RegisterVoter<'info> {
     #[account(
         init_if_needed,
         payer = authority,
-        space = 8 + VoteRecord::INIT_SPACE,
+        space = 8 + Voter::INIT_SPACE,
         seeds = [b"voter", authority.key().as_ref()], // add voter id to the seed to create a unique PDA for each voter
         bump
     )]
-    pub voter_account: Account<'info, VoteRecord>,
+    pub voter_account: Account<'info, Voter>,
 
     pub system_program: Program<'info, System>, // Required for account creation operations
 }
@@ -143,8 +143,13 @@ pub struct RegisterProposal<'info> {
 #[derive(Accounts)]
 #[instruction(proposal_id: u8)]
 pub struct Vote<'info> {
-    #[account(mut, seeds = [b"voter", authority.key().as_ref()], bump)]
-    pub voter_account: Account<'info, VoteRecord>,
+    #[account(
+        mut,
+        seeds = [b"voter", authority.key().as_ref()], 
+        bump,
+        constraint = voter_account.voter != Pubkey::default() @ VoteError::VoterNotRegistered
+    )]
+    pub voter_account: Account<'info, Voter>,
 
     #[account(
         init_if_needed,
@@ -168,7 +173,11 @@ pub struct Vote<'info> {
     // @note -> constraint is used to check if the x_mint token is the same as the one in the voter_token_account
     pub voter_token_account: Account<'info, TokenAccount>,
 
-    #[account(mut, constraint=treasury_token_account.mint == x_mint.key())]
+    #[account(
+        mut,
+        //constraint=treasury_token_account.owner == token_program.key(),
+        constraint=treasury_token_account.mint == x_mint.key()
+    )]
     pub treasury_token_account: Account<'info, TokenAccount>,
 
     #[account(mut, seeds = [b"proposal", proposal_id.to_le_bytes().as_ref()], bump)]
@@ -211,7 +220,7 @@ pub struct CloseProposal<'info> {
 #[derive(Accounts)]
 pub struct CloseVoter<'info> {
     #[account(mut, seeds = [b"voter", authority.key().as_ref()], bump, close = authority)]
-    pub voter_account: Account<'info, VoteRecord>, //@note -> once the account is closed, the voter might have to register once again as a voter
+    pub voter_account: Account<'info, Voter>, //@note -> once the account is closed, the voter might have to register once again as a voter
 
     #[account(mut)]
     pub authority: Signer<'info>,

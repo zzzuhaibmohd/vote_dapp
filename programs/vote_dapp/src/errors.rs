@@ -34,4 +34,10 @@ pub enum VoteError {
 
     #[msg("Voter has already voted on this proposal")]
     AlreadyVotedOnProposal,
+
+    #[msg("Proposal ID mismatch")]
+    ProposalIdMismatch,
+
+    #[msg("Voter not registered")]
+    VoterNotRegistered,
 }

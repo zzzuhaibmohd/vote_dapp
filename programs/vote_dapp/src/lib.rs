@@ -23,7 +23,7 @@ pub mod vote_dapp {
         tokens_per_purchase: u64,
     ) -> Result<()> {
         require!(
-            sol_price & tokens_per_purchase > 0,
+            sol_price > 0 && tokens_per_purchase > 0,
             VoteError::InvalidInputPrice
         );
 
@@ -94,6 +94,7 @@ pub mod vote_dapp {
 
     pub fn register_voter(ctx: Context<RegisterVoter>) -> Result<()> {
         let voter_account = &mut ctx.accounts.voter_account;
+        let clock = Clock::get()?;
 
         require!(
             voter_account.voter == Pubkey::default(),
@@ -101,9 +102,10 @@ pub mod vote_dapp {
         );
 
         voter_account.voter = ctx.accounts.authority.key();
+        voter_account.registered_at = clock.unix_timestamp;
         emit!(VoterRegistered {
             voter: ctx.accounts.authority.key(),
-            timestamp: Clock::get()?.unix_timestamp,
+            timestamp: clock.unix_timestamp,
         });
         Ok(())
     }
@@ -176,6 +178,17 @@ pub mod vote_dapp {
         require!(
             token_amount >= MIN_PROPOSAL_TOKEN_AMOUNT,
             VoteError::MinimumProposalTokenAmountNotMet
+        );
+
+        require!(
+            proposal_account.proposal_id == proposal_id,
+            VoteError::ProposalIdMismatch
+        );
+
+        // Verify voter is registered
+        require!(
+            ctx.accounts.voter_account.voter != Pubkey::default(),
+            VoteError::VoterNotRegistered
         );
 
         // Check if voter has already voted on this proposal
